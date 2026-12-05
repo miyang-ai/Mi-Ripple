@@ -27,7 +27,7 @@ reference-conditioned AI image editing.
 
 [Try Mi-Ripple on the MIYANG Lab website →](https://lab.miyang.cn/ripple/)
 
-[Experience Mi-Ripple with Alice →](https://alice.miyang.cn/)
+[Experience Mi-Ripple with Alice (Apps → Ripple Repair) →](https://alice.fans/app/ripple)
 
 [Visit the MIYANG official website →](https://miyang.cn/)
 
