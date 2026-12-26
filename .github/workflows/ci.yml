@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
   pull_request:
 
@@ -26,3 +27,46 @@ jobs:
       - run: ruff check .
       - run: pytest
       - run: python -m build
+      - name: Record build provenance
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, shutil
+          from datetime import datetime, timezone
+
+          out = pathlib.Path(os.environ['RUNNER_TEMP']) / 'verified-build'
+          out.mkdir()
+          files = {}
+          root = pathlib.Path.cwd()
+          for source in ['dist']:
+              path = pathlib.Path(source)
+              candidates = sorted(path.rglob('*')) if path.is_dir() else [path]
+              count = 0
+              for item in candidates:
+                  if not item.is_file() or item.suffix == '.map' or any(part.startswith('.') for part in item.parts):
+                      continue
+                  if item.is_symlink() or item.resolve() != root / item or item.suffix.lower() in ('.pem', '.key', '.pfx', '.p12'):
+                      raise SystemExit('Unsafe build entry')
+                  destination = out / item
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(item, destination)
+                  with destination.open('rb') as stream:
+                      files[item.as_posix()] = hashlib.sha256(stream.read()).hexdigest()
+                  count += 1
+              if not count:
+                  raise SystemExit('Empty build output: ' + source)
+          manifest = dict(repository_id=int(os.environ['GITHUB_REPOSITORY_ID']),
+                          sha=os.environ['GITHUB_SHA'], run_id=int(os.environ['GITHUB_RUN_ID']),
+                          attempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
+                          created_at=datetime.now(timezone.utc).isoformat(), files=files)
+          (out / 'BUILD.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+          PY
+      - name: Save verified build
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-build/
+          if-no-files-found: error
+          retention-days: 14
